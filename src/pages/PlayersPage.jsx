@@ -93,6 +93,7 @@ function formatWholeNumber(value) {
 
 export default function PlayersPage() {
   const [players, setPlayers] = useState([]);
+  const [understatUpdatedAt, setUnderstatUpdatedAt] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -109,10 +110,11 @@ async function loadPlayers() {
     setError("");
 
     const data = await getPlayers({
-      limit: 100,
+      limit: 500,
     });
 
     setPlayers(data.players || []);
+    setUnderstatUpdatedAt(data.understatUpdatedAt ?? null);
   } catch (requestError) {
     console.error(
       "Unable to load players:",
@@ -133,11 +135,12 @@ useEffect(() => {
   async function loadInitialPlayers() {
     try {
       const data = await getPlayers({
-        limit: 100,
+        limit: 500,
       });
 
       if (!cancelled) {
         setPlayers(data.players || []);
+        setUnderstatUpdatedAt(data.understatUpdatedAt ?? null);
       }
     } catch (requestError) {
       console.error(
@@ -293,6 +296,15 @@ useEffect(() => {
         <h1 className="page-heading">
           Players
         </h1>
+        <p className="mt-2 text-sm text-muted">
+          {understatUpdatedAt
+            ? `Advanced stats as of ${new Date(understatUpdatedAt).toLocaleDateString("en-AU", {
+                day: "numeric",
+                month: "long",
+                year: "numeric",
+              })}`
+            : "Advanced stats snapshot date unavailable"}
+        </p>
       </section>
 
       <section className="mb-4 flex flex-col gap-4 xl:flex-row xl:items-end">
@@ -430,11 +442,6 @@ useEffect(() => {
 
           <tbody>
             {filteredPlayers.map((player) => {
-              const isOverperforming =
-                player.xg !== null &&
-                player.xg !== undefined &&
-                player.goals - Number(player.xg) >= 3;
-
               return (
                 <tr key={player.id}>
                   <td>
@@ -470,13 +477,7 @@ useEffect(() => {
                   </td>
 
                   <td className="text-right">
-                    <span
-                      className={
-                        isOverperforming
-                          ? "rounded-md bg-accent-soft px-2 py-1 font-bold tabular-nums text-accent"
-                          : "font-bold tabular-nums text-white"
-                      }
-                    >
+                    <span className="font-bold tabular-nums text-white">
                       {player.goals ?? 0}
                     </span>
                   </td>

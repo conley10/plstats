@@ -173,13 +173,13 @@ function scoreAgainstBenchmark(value, benchmark, multiplier = 65) {
 }
 
 function buildPlayerAnalytics(player) {
-  const minutes = Number(player.minutes || 0);
-  const goals = Number(player.goals || 0);
-  const assists = Number(player.assists || 0);
-  const xg = Number(player.xg || 0);
-  const xa = Number(player.xa || 0);
-  const shots = Number(player.shots || 0);
-  const keyPasses = Number(player.keyPasses || 0);
+  if (!player.understatStats) return null;
+
+  const { minutes, goals, assists, xg, xa, shots, keyPasses } =
+    player.understatStats;
+  const values = [minutes, goals, assists, xg, xa, shots, keyPasses];
+
+  if (minutes <= 0 || !values.every(Number.isFinite)) return null;
 
   const goalsPer90 = per90(goals, minutes);
   const assistsPer90 = per90(assists, minutes);
@@ -461,7 +461,7 @@ function RankingCard({ player, rank, sortBy }) {
               <p className="mt-1 text-sm font-semibold text-muted-light">
                 {sortBy === "rating"
                   ? getRatingLabel(player.rating)
-                  : "Current season"}
+                  : "Understat snapshot"}
               </p>
             </div>
 
@@ -545,26 +545,23 @@ export default function PlayerRankingsPage() {
   }, []);
 
   const analyticsPlayers = useMemo(
-    () => players.map(buildPlayerAnalytics),
+    () => players.map(buildPlayerAnalytics).filter(Boolean),
     [players],
   );
 
-  const clubs = useMemo(
-    () =>
-      [
-        "All",
-        ...new Set(
-          analyticsPlayers
-            .map((player) => player.teamName)
-            .filter(Boolean),
-        ),
-      ].sort((a, b) => {
-        if (a === "All") return -1;
-        if (b === "All") return 1;
-        return a.localeCompare(b);
-      }),
-    [analyticsPlayers],
-  );
+  const clubs = useMemo(() => {
+    const uniqueClubs = new Map();
+
+    for (const { team } of players) {
+      if (team?.id) {
+        uniqueClubs.set(team.id, team);
+      }
+    }
+
+    return [...uniqueClubs.values()].sort((a, b) =>
+      a.name.localeCompare(b.name),
+    );
+  }, [players]);
 
   const rankedPlayers = useMemo(() => {
     const searchValue = search.trim().toLowerCase();
@@ -580,7 +577,7 @@ export default function PlayerRankingsPage() {
           return false;
         }
 
-        if (club !== "All" && player.teamName !== club) {
+        if (club !== "All" && String(player.team?.id) !== club) {
           return false;
         }
 
@@ -829,9 +826,10 @@ export default function PlayerRankingsPage() {
                 }}
                 className="w-full appearance-none rounded-xl border border-border bg-black/20 px-4 py-3 pr-10 text-sm text-white outline-none"
               >
-                {clubs.map((option) => (
-                  <option key={option} value={option}>
-                    {option === "All" ? "All clubs" : option}
+                <option value="All">All clubs</option>
+                {clubs.map((team) => (
+                  <option key={team.id} value={team.id}>
+                    {team.name}
                   </option>
                 ))}
               </select>
@@ -1024,7 +1022,8 @@ export default function PlayerRankingsPage() {
         </h2>
 
         <p className="mt-3 max-w-4xl leading-7 text-muted-light">
-          The overall score combines goals, assists, expected goals,
+          Players need a complete Understat record with minutes played to
+          appear in the rankings. The overall score combines goals, assists, expected goals,
           expected assists, shots, key passes, per-90 output and
           playing time. Benchmarks are adjusted by broad position, so
           defenders and midfielders are not judged against the same

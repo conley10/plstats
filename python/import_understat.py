@@ -60,21 +60,32 @@ def normalise_player(player):
 
 
 def load_players(season):
-    with UnderstatClient() as client:
-        league = client.league(
-            league="EPL",
-        )
-
-        players = league.get_player_data(
-            season=str(season),
-        )
+    try:
+        with UnderstatClient() as client:
+            players = client.league(league="EPL").get_player_data(
+                season=str(season),
+            )
+    except json.JSONDecodeError as error:
+        raise RuntimeError(
+            f"Understat returned invalid JSON for EPL season {season}. "
+            "The response may be empty or an HTML error page. "
+            "The existing snapshot was kept."
+        ) from error
 
     if not isinstance(players, list):
         raise RuntimeError(
-            "Understat returned an unexpected player-data format."
+            f"Understat returned an unexpected player-data format "
+            f"for EPL season {season}. The existing snapshot was kept."
+        )
+
+    if not players:
+        raise RuntimeError(
+            f"Understat returned no players for EPL season {season}. "
+            "The existing snapshot was kept."
         )
 
     return [normalise_player(player) for player in players]
+
 
 def write_output(season, players):
     OUTPUT_DIRECTORY.mkdir(parents=True, exist_ok=True)

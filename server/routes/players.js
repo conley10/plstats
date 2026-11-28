@@ -75,7 +75,7 @@ function normaliseFootballDataPlayers(apiData) {
   }));
 }
 
-async function readUnderstatPlayers(season) {
+async function readUnderstatSnapshot(season) {
   const filePath = path.join(
     dataDirectory,
     `understat-players-${season}.json`,
@@ -89,18 +89,28 @@ async function readUnderstatPlayers(season) {
 
     const data = JSON.parse(fileContents);
 
-    return data.players || [];
+    const players = (data.players || []).map((player) => ({
+      ...player,
+      name: player.name.replace(/&(?:#0*39|#x0*27|apos);/gi, "'"),
+    }));
+
+    return { players, updatedAt: data.updatedAt ?? null };
   } catch (error) {
     if (error.code === "ENOENT") {
       console.warn(
         `Understat file does not exist for season ${season}.`,
       );
 
-      return [];
+      return { players: [], updatedAt: null };
     }
 
     throw error;
   }
+}
+
+async function readUnderstatPlayers(season) {
+  const snapshot = await readUnderstatSnapshot(season);
+  return snapshot.players;
 }
 
 async function getAvailableUnderstatSeasons() {
@@ -162,6 +172,10 @@ function findHistoricalUnderstatPlayer(
   return null;
 }
 
+const understatIdsByFootballDataName = new Map([
+  ["rayan cherki", "8094"],
+]);
+
 function findUnderstatPlayer(
   footballPlayer,
   understatPlayers,
@@ -184,6 +198,20 @@ function findUnderstatPlayer(
     return exactMatch;
   }
 
+  const linkedId = understatIdsByFootballDataName.get(
+    footballPlayer.name.trim().toLowerCase(),
+  );
+
+  if (linkedId) {
+    const linkedPlayer = understatPlayers.find(
+      (player) => String(player.understatId) === linkedId,
+    );
+
+    if (linkedPlayer) {
+      return linkedPlayer;
+    }
+  }
+
   const nameOnlyMatches = understatPlayers.filter(
     (player) =>
       normaliseName(player.name) === footballName,
@@ -194,6 +222,10 @@ function findUnderstatPlayer(
   }
 
   return null;
+}
+
+function getUnderstatStats({ goals, assists, minutes, xg, xa, shots, keyPasses }) {
+  return { goals, assists, minutes, xg, xa, shots, keyPasses };
 }
 
 function mergePlayers(
@@ -214,6 +246,7 @@ function mergePlayers(
       ...footballPlayer,
 
       understatId: understatPlayer.understatId,
+      understatStats: getUnderstatStats(understatPlayer),
 
       position:
         footballPlayer.position === "Unknown"
@@ -238,6 +271,37 @@ function mergePlayers(
   });
 }
 
+function indexPlayerTeams(footballPlayers) {
+  const teams = new Map();
+
+  for (const { team } of footballPlayers) {
+    for (const name of [team.name, team.shortName]) {
+      const key = normaliseTeamName(name);
+
+      if (key && !teams.has(key)) {
+        teams.set(key, team);
+      }
+    }
+  }
+
+  const aliases = {
+    brighton: "brightonhovealbion",
+    coventry: "coventrycity",
+    hull: "hullcity",
+    ipswich: "ipswichtown",
+    leeds: "leedsunited",
+    tottenham: "tottenhamhotspur",
+  };
+
+  for (const [alias, fullName] of Object.entries(aliases)) {
+    if (!teams.has(alias) && teams.has(fullName)) {
+      teams.set(alias, teams.get(fullName));
+    }
+  }
+
+  return teams;
+}
+
 function addUnderstatOnlyPlayers(
   mergedFootballPlayers,
   understatPlayers,
@@ -249,6 +313,8 @@ function addUnderstatOnlyPlayers(
       .map(String),
   );
 
+  const teams = indexPlayerTeams(mergedFootballPlayers);
+
   const additionalPlayers = understatPlayers
     .filter(
       (player) =>
@@ -259,6 +325,7 @@ function addUnderstatOnlyPlayers(
       id: -Number(player.understatId),
 
       understatId: player.understatId,
+      understatStats: getUnderstatStats(player),
 
       name: player.name,
 
@@ -270,7 +337,7 @@ function addUnderstatOnlyPlayers(
 
       position: player.position ?? "Unknown",
 
-      team: {
+      team: teams.get(normaliseTeamName(player.team ?? "")) ?? {
         id: null,
         name: player.team ?? "Unknown team",
         shortName: player.team ?? "Unknown team",
@@ -329,14 +396,14 @@ router.get("/", async (req, res) => {
 
     const [
       scorersData,
-      understatPlayers,
+      { players: understatPlayers, updatedAt: understatUpdatedAt },
     ] = await Promise.all([
       getPremierLeagueScorers({
         season,
         limit,
       }),
 
-      readUnderstatPlayers(season),
+      readUnderstatSnapshot(season),
     ]);
 
 const footballPlayers =
@@ -368,6 +435,7 @@ const players = addUnderstatOnlyPlayers(
 
     const responseData = {
       season,
+      understatUpdatedAt,
       count: players.length,
       matchedCount,
       unmatchedCount:
