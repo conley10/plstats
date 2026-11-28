@@ -1,3 +1,4 @@
+import PlayerDataViews from "../components/players/PlayerDataViews";
 import { useEffect, useMemo, useState } from "react";
 import {
   Award,
@@ -492,6 +493,14 @@ function RankingCard({ player, rank, sortBy }) {
 }
 
 export default function PlayerRankingsPage() {
+  return (
+    <PlayerDataViews heading="Player Rankings" rankings={true}>
+      <UnderstatView />
+    </PlayerDataViews>
+  );
+}
+
+function UnderstatView() {
   const [players, setPlayers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");

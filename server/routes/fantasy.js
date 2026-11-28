@@ -577,13 +577,12 @@ router.get(
           );
       }
 
-      players =
-        players.slice(
-          0,
-          limit,
-        );
+      if (req.query.limit !== "all") {
+        players = players.slice(0, limit);
+      }
 
       return res.json({
+        currentGameweek: getCurrentGameweek(bootstrap.events)?.id ?? null,
         count:
           players.length,
 

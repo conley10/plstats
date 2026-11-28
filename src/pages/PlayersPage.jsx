@@ -1,3 +1,4 @@
+import PlayerDataViews from "../components/players/PlayerDataViews";
 import {
   ArrowDown,
   RefreshCw,
@@ -92,6 +93,14 @@ function formatWholeNumber(value) {
 }
 
 export default function PlayersPage() {
+  return (
+    <PlayerDataViews heading="Players" rankings={false}>
+      <UnderstatView />
+    </PlayerDataViews>
+  );
+}
+
+function UnderstatView() {
   const [players, setPlayers] = useState([]);
   const [understatUpdatedAt, setUnderstatUpdatedAt] = useState(null);
   const [loading, setLoading] = useState(true);
