@@ -4,7 +4,6 @@ from pydantic import BaseModel
 
 from .predict_fixture_v10 import (
     load_data,
-    find_team,
     build_base_features,
     calculate_venue_features,
     calculate_difference_features,
@@ -69,51 +68,23 @@ def root():
 
 
 # ============================================================
-# CURRENT PREMIER LEAGUE TEAMS
+# MODEL TEAM COVERAGE
 # ============================================================
 
-CURRENT_PREMIER_LEAGUE_TEAMS = [
-    "Arsenal",
-    "Aston Villa",
-    "Bournemouth",
-    "Brentford",
-    "Brighton",
-    "Burnley",
-    "Chelsea",
-    "Crystal Palace",
-    "Everton",
-    "Fulham",
-    "Leeds",
-    "Liverpool",
-    "Man City",
-    "Man United",
-    "Newcastle",
-    "Nott'm Forest",
-    "Sunderland",
-    "Tottenham",
-    "West Ham",
-    "Wolves",
-]
+# V10 also needs a table entry from its latest stored season.
+latest_season_matches = matches[matches["season"] == matches.iloc[-1]["season"]]
+SUPPORTED_TEAMS = (
+    set(latest_season_matches["home_team"]) | set(latest_season_matches["away_team"])
+) & (
+    set(features["home_team"]) | set(features["away_team"])
+)
 
 
 @app.get("/api/teams")
 def get_teams():
+    teams = sorted(SUPPORTED_TEAMS)
+    return {"count": len(teams), "teams": teams}
 
-    available_historical_teams = (
-        set(matches["home_team"])
-        | set(matches["away_team"])
-    )
-
-    teams = [
-        team
-        for team in CURRENT_PREMIER_LEAGUE_TEAMS
-        if team in available_historical_teams
-    ]
-
-    return {
-        "count": len(teams),
-        "teams": teams,
-    }
 
 # ============================================================
 # MATCH PREDICTION
@@ -126,29 +97,12 @@ def predict_match(
 
     try:
 
-        if request.home_team not in CURRENT_PREMIER_LEAGUE_TEAMS:
-            raise ValueError(
-                f"{request.home_team} is not a current Premier League team."
-            )
+        home_team = request.home_team
+        away_team = request.away_team
 
-        if request.away_team not in CURRENT_PREMIER_LEAGUE_TEAMS:
-            raise ValueError(
-                f"{request.away_team} is not a current Premier League team."
-            )
-
-        # ----------------------------------------------------
-        # RESOLVE TEAM NAMES
-        # ----------------------------------------------------
-
-        home_team = find_team(
-            request.home_team,
-            matches,
-        )
-
-        away_team = find_team(
-            request.away_team,
-            matches,
-        )
+        for team in (home_team, away_team):
+            if team not in SUPPORTED_TEAMS:
+                raise ValueError(f"V10 does not have the required model data for {team}.")
 
         if home_team == away_team:
             raise ValueError(

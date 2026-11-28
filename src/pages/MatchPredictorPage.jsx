@@ -113,32 +113,21 @@ export default function MatchPredictorPage() {
         setLoadingTeams(true);
         setError("");
 
-        const data =
-          await getPredictorTeams();
-
-        const teamList =
-          data.teams || [];
+        const teamList = await getPredictorTeams();
+        const available = teamList.flatMap(({ modelName }) =>
+          modelName ? [modelName] : [],
+        );
+        const home = available.includes("Arsenal") ? "Arsenal" : available[0];
+        const opponents = available.filter((name) => name !== home);
 
         setTeams(teamList);
-
-        if (teamList.length >= 2) {
-          setHomeTeam(
-            teamList.includes("Arsenal")
-              ? "Arsenal"
-              : teamList[0],
-          );
-
-          setAwayTeam(
-            teamList.includes("Chelsea")
-              ? "Chelsea"
-              : teamList[1],
-          );
-        }
+        setHomeTeam(home ?? "");
+        setAwayTeam(opponents.includes("Chelsea") ? "Chelsea" : opponents[0] ?? "");
       } catch (err) {
         console.error(err);
 
         setError(
-          "Could not load teams from the match predictor API.",
+          "Could not load the league roster and predictor availability.",
         );
       } finally {
         setLoadingTeams(false);
@@ -284,12 +273,9 @@ export default function MatchPredictorPage() {
                   className="w-full rounded-lg border border-border bg-base px-4 py-3 text-white outline-none transition focus:border-accent"
                 >
                   {teams.map(
-                    (team) => (
-                      <option
-                        key={team}
-                        value={team}
-                      >
-                        {displayTeamName(team)}
+                    ({ id, label, modelName }) => (
+                      <option key={id} value={modelName ?? ""} disabled={!modelName}>
+                        {label}{modelName ? "" : " (prediction unavailable)"}
                       </option>
                     ),
                   )}
@@ -327,12 +313,9 @@ export default function MatchPredictorPage() {
                   className="w-full rounded-lg border border-border bg-base px-4 py-3 text-white outline-none transition focus:border-accent"
                 >
                   {teams.map(
-                    (team) => (
-                      <option
-                        key={team}
-                        value={team}
-                      >
-                        {displayTeamName(team)}
+                    ({ id, label, modelName }) => (
+                      <option key={id} value={modelName ?? ""} disabled={!modelName}>
+                        {label}{modelName ? "" : " (prediction unavailable)"}
                       </option>
                     ),
                   )}
