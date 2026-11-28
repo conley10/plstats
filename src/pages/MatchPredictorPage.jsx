@@ -19,6 +19,10 @@ import {
 } from "../api/matchPredictorApi";
 
 
+import { getFixtures } from "../api/fixturesApi";
+import { getTeams } from "../api/teamsApi";
+import { predictFromSeasonResults } from "../lib/currentSeasonPredictor";
+
 /*
  * Convert internal model team names into cleaner
  * display names for the website.
@@ -71,6 +75,15 @@ function ProbabilityBar({
 
 
 export default function MatchPredictorPage() {
+  const [mode, setMode] = useState("current");
+
+  return (
+    <PredictorView key={mode} mode={mode} onModeChange={setMode} />
+  );
+}
+
+function PredictorView({ mode, onModeChange }) {
+  const currentSeason = mode === "current";
   const [
     teams,
     setTeams,
@@ -108,34 +121,49 @@ export default function MatchPredictorPage() {
 
 
   useEffect(() => {
+    let active = true;
+
     async function loadTeams() {
       try {
         setLoadingTeams(true);
         setError("");
 
-        const teamList = await getPredictorTeams();
+        const teamList = currentSeason
+          ? (await getTeams()).teams
+              .map(({ id, shortName, name }) => ({
+                id,
+                label: shortName || name,
+                modelName: String(id),
+              }))
+              .sort((a, b) => a.label.localeCompare(b.label))
+          : await getPredictorTeams();
+
+        if (!active) return;
         const available = teamList.flatMap(({ modelName }) =>
           modelName ? [modelName] : [],
         );
-        const home = available.includes("Arsenal") ? "Arsenal" : available[0];
+        const findTeam = (name) => teamList.find((team) => team.label === name)?.modelName;
+        const home = findTeam("Arsenal") ?? available[0];
         const opponents = available.filter((name) => name !== home);
 
         setTeams(teamList);
         setHomeTeam(home ?? "");
-        setAwayTeam(opponents.includes("Chelsea") ? "Chelsea" : opponents[0] ?? "");
+        setAwayTeam(findTeam("Chelsea") ?? opponents[0] ?? "");
       } catch (err) {
+        if (!active) return;
         console.error(err);
 
         setError(
           "Could not load the league roster and predictor availability.",
         );
       } finally {
-        setLoadingTeams(false);
+        if (active) setLoadingTeams(false);
       }
     }
 
     loadTeams();
-  }, []);
+    return () => { active = false; };
+  }, [currentSeason]);
 
 
   async function handlePredict(event) {
@@ -162,11 +190,17 @@ export default function MatchPredictorPage() {
       setError("");
       setPrediction(null);
 
-      const result =
-        await predictMatch(
-          homeTeam,
-          awayTeam,
+      let result;
+      if (currentSeason) {
+        const { fixtures } = await getFixtures();
+        result = predictFromSeasonResults(
+          fixtures,
+          teams.find((team) => team.modelName === homeTeam),
+          teams.find((team) => team.modelName === awayTeam),
         );
+      } else {
+        result = await predictMatch(homeTeam, awayTeam);
+      }
 
       setPrediction(result);
     } catch (err) {
@@ -177,7 +211,7 @@ export default function MatchPredictorPage() {
 
       setError(
         detail ||
-          "The prediction could not be generated.",
+          (currentSeason ? err.message : "The prediction could not be generated."),
       );
     } finally {
       setPredicting(false);
@@ -212,11 +246,22 @@ export default function MatchPredictorPage() {
         </h1>
 
         <p className="mt-3 max-w-3xl text-muted">
-          Select two Premier League teams
-          to generate a match prediction
-          using the PLStats V10 machine
-          learning model.
+          {currentSeason
+            ? "Predict a match using completed Premier League results from the current season."
+            : "Predict a match with the PLStats V10 model and its historical dataset."}
         </p>
+        <div role="group" aria-label="Prediction model" className="mt-4 flex flex-wrap gap-2">
+          <button type="button" aria-pressed={currentSeason}
+            className={currentSeason ? "primary-button" : "secondary-button"}
+            onClick={() => onModeChange("current")}>
+            Current season
+          </button>
+          <button type="button" aria-pressed={!currentSeason}
+            className={!currentSeason ? "primary-button" : "secondary-button"}
+            onClick={() => onModeChange("v10")}>
+            V10 historical
+          </button>
+        </div>
       </section>
 
 
@@ -263,6 +308,7 @@ export default function MatchPredictorPage() {
                 <select
                   id="home-team"
                   value={homeTeam}
+                  disabled={predicting}
                   onChange={(event) => {
                     setHomeTeam(
                       event.target.value,
@@ -286,6 +332,7 @@ export default function MatchPredictorPage() {
               <button
                 type="button"
                 onClick={swapTeams}
+                disabled={predicting}
                 className="secondary-button h-11 px-4"
               >
                 Swap
@@ -303,6 +350,7 @@ export default function MatchPredictorPage() {
                 <select
                   id="away-team"
                   value={awayTeam}
+                  disabled={predicting}
                   onChange={(event) => {
                     setAwayTeam(
                       event.target.value,
@@ -370,7 +418,7 @@ export default function MatchPredictorPage() {
           <div className="panel overflow-hidden">
             <div className="border-b border-border p-6 text-center">
               <span className="section-label">
-                V10 Prediction
+                {currentSeason ? "Current-season prediction" : "V10 prediction"}
               </span>
 
               <div className="mt-5 grid grid-cols-[1fr_auto_1fr] items-center gap-4">
@@ -594,23 +642,13 @@ export default function MatchPredictorPage() {
               </p>
 
               <p className="mt-1 font-bold text-white">
-                PLStats V10
+                {currentSeason ? "Current-season Poisson baseline" : "PLStats V10"}
               </p>
 
               <p className="mt-3 text-sm text-muted">
-                {Math.round(
-                  prediction.model
-                    .poisson_weight *
-                    100,
-                )}
-                % Poisson Goal Model
-                {" + "}
-                {Math.round(
-                  prediction.model
-                    .random_forest_weight *
-                    100,
-                )}
-                % Random Forest
+                {currentSeason
+                  ? `${prediction.matchCount} completed matches · Latest included match ${new Date(prediction.latestMatchDate).toLocaleDateString("en-AU", { dateStyle: "medium" })}`
+                  : `${Math.round(prediction.model.poisson_weight * 100)}% Poisson Goal Model + ${Math.round(prediction.model.random_forest_weight * 100)}% Random Forest`}
               </p>
             </div>
           </div>
