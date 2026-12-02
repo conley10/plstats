@@ -29,7 +29,9 @@ function goalDistribution(mean) {
   return probabilities;
 }
 
-export function predictFromSeasonResults(fixtures, homeTeam, awayTeam) {
+export function predictFromSeasonResults(
+  fixtures, homeTeam, awayTeam, { halfLifeDays, asOf = Date.now() } = {},
+) {
   if (homeTeam.id === awayTeam.id) {
     throw new Error("Home and away teams must be different.");
   }
@@ -51,9 +53,19 @@ export function predictFromSeasonResults(fixtures, homeTeam, awayTeam) {
     throw new Error("There are too few league goals to estimate both scoring rates.");
   }
 
-  const adjustedRate = (rows, side, average) =>
-    (rows.reduce((total, match) => total + match.score.fullTime[side], 0) +
-      priorMatches * average) / (rows.length + priorMatches);
+  const adjustedRate = (rows, side, average) => {
+    let goals = priorMatches * average;
+    let weightTotal = priorMatches;
+
+    for (const match of rows) {
+      const ageDays = Math.max(0, asOf - Date.parse(match.utcDate)) / 86_400_000;
+      const weight = halfLifeDays ? 2 ** (-ageDays / halfLifeDays) : 1;
+      goals += match.score.fullTime[side] * weight;
+      weightTotal += weight;
+    }
+
+    return goals / weightTotal;
+  };
 
   const homeMean = adjustedRate(homeMatches, "home", homeAverage) *
     adjustedRate(awayMatches, "home", homeAverage) / homeAverage;

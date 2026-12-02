@@ -1,0 +1,46 @@
+name: Track PLStats Match Predictions
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: plstats-match-prediction-archive
+  cancel-in-progress: false
+
+jobs:
+  track:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Restore previous forecast archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          previous_run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/track-match-predictions.yml/runs?status=success&per_page=1" --jq '.workflow_runs[0].id // empty')
+          if [ -n "$previous_run" ]; then
+            gh run download "$previous_run" --name plstats-forecast-archive --dir prediction-tracking
+            test -s prediction-tracking/forecasts.json
+          fi
+      - name: Capture and score pre-match predictions
+        run: node scripts/track-match-predictions.mjs
+      - name: Save forecast archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: plstats-forecast-archive
+          path: prediction-tracking/forecasts.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 90
